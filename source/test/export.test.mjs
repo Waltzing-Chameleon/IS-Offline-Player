@@ -1,0 +1,13 @@
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import test from 'node:test'; import assert from 'node:assert/strict'; import { spawnSync } from 'node:child_process';
+import '../src/engine.js'; import '../src/pdf-widths.js'; import '../src/export.js';
+const IS = globalThis.IS, reg = IS.registry([JSON.parse(fs.readFileSync(new URL('../packs/ironsworn.json', import.meta.url)))]);
+const s = IS.newCampaign('The Pale & <Bitter> Road', ['ironsworn']); s.char.name = 'Kára Łowe'; s.char.concept = 'A “warden” — of sorts…'; IS.addAsset(reg, s, 'hound').on[0] = true; IS.addTrack(s, 'vow', 'Find my brother', 'epic');
+s.truths.iron = { text: 'Black iron (star-forged).' }; s.log.push({ id: 'a', ts: Date.now(), kind: 'session', text: 'Session 1' });
+for (let i = 0; i < 45; i++) IS.addStory(s, `# ${i} The wind *howls* over the moor (cold\\bitter). ` + 'Snow hides the track, and the hound will not go on. '.repeat(4) + 'x'.repeat(i === 3 ? 200 : 1));
+IS.begin(reg, s, { move: 'face-danger', stat: 'wits', text: 'I listen.' }); s.roll.picks = {}; for (const c of IS.choices(reg, s, s.roll)) s.roll.picks[c.path] = [0]; IS.commit(reg, s); IS.askYesNo(s, 'Is it safe?', 2);
+export const doc = IS.document(reg, s, { mechanics: true, sheet: true, world: true });
+const dir = process.env.OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'is-')), has = c => !spawnSync(c, ['--version']).error;
+test('markdown escapes and structure', () => { const m = IS.toMarkdown(doc); fs.writeFileSync(dir + '/c.md', m); assert.match(m, /^# The Pale & \\<Bitter\\> Road\n/); assert.match(m, /\n\\# 0 The wind \\\*howls\\\*/); assert.match(m, /\*\*Face Danger\*\*/); });
+test('story-only export hides mechanics', () => { const m = IS.toMarkdown(IS.document(reg, s, {})); assert.ok(!/Face Danger|Is it safe/.test(m)); assert.match(m, /I listen\./); });
+test('odt opens in LibreOffice', { skip: !has('soffice') }, () => { fs.writeFileSync(dir + '/c.odt', IS.toOdt(doc)); spawnSync('soffice', ['--headless', '--convert-to', 'txt:Text (encoded):UTF8', '--outdir', dir, dir + '/c.odt']); const t = fs.readFileSync(dir + '/c.txt', 'utf8'); assert.match(t, /The Pale & <Bitter> Road/); assert.match(t, /Kára Łowe/); });
+test('pdf parses and keeps its text', { skip: !has('pdftotext') }, () => { fs.writeFileSync(dir + '/c.pdf', IS.toPdf(doc)); const r = spawnSync('pdftotext', [dir + '/c.pdf', '-'], { encoding: 'utf8' }); assert.equal(r.stderr, ''); assert.match(r.stdout, /The Pale & <Bitter> Road/); assert.match(r.stdout, /“warden” — of sorts…/); assert.match(r.stdout, /44 The wind/); });

@@ -1,0 +1,18 @@
+{
+ "format": 1, "id": "sample-sites", "name": "Sample: sites", "version": "0.1.0", "kind": "expansion", "requires": ["ironsworn"],
+ "credit": "Invented example that shows the pack format. It contains no published rules.",
+ "trackTypes": [{ "id": "site", "name": "Site", "plural": "Sites", "advance": "sample-explore", "finish": "sample-leave", "place": "quests",
+  "fields": [{ "id": "theme", "name": "Theme", "options": [
+   { "id": "haunted", "name": "Haunted", "tables": { "events": [[1, 20, "A cold whisper"], [21, 40, "A door closes"]] } },
+   { "id": "flooded", "name": "Flooded", "tables": { "events": [[1, 20, "Rising water"], [21, 40, "Something swims past"]] } }] }] }],
+ "moves": [
+  { "id": "sample-explore", "name": "Explore a Site", "category": "Sites", "kind": "action", "track": "site", "create": true, "text": "When you push deeper into a site, roll +wits or +shadow.",
+   "rolls": [{ "stat": "wits", "t": "Watchfully" }, { "stat": "shadow", "t": "Quietly" }], "cues": [["explore the site", "go deeper"], ["tunnel", "passage"]],
+   "outcomes": { "strong": { "text": "Mark progress.", "ops": [{ "prog": 1 }] },
+    "weak": { "text": "Mark progress and roll an event.", "ops": [{ "prog": 1 }, { "table": { "byStat": { "wits": "sample-event", "default": "sample-event" } } }] },
+    "miss": { "text": "Pay the Price.", "ops": [{ "go": "pay-the-price" }] } } },
+  { "id": "sample-leave", "name": "Find the Heart", "category": "Sites", "kind": "progress", "track": "site", "text": "When you reach the heart of the site, roll the challenge dice against your progress.",
+   "outcomes": { "strong": { "text": "You find what you came for.", "ops": [{ "close": "explored" }] }, "weak": { "text": "You find it, with a complication.", "ops": [{ "close": "explored" }] }, "miss": { "text": "You were wrong about this place.", "ops": [{ "recommit": 1 }] } } }],
+ "oracles": [{ "id": "sample-event", "name": "Site event", "group": "Sites", "compose": [{ "field": "theme", "set": "events" }, { "rows": [[41, 70, "A dead end"], [71, 100, "Nothing, for now"]] }] }],
+ "patches": { "moves": { "make-camp": { "note": "patched" } } }
+}
