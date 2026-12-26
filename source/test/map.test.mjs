@@ -18,3 +18,8 @@ test('landmarks add, edit, delete and export', () => {
   const m = IS.toMarkdown(IS.document(reg, s, { world: true })); assert.match(m, /Now at Ashhome, Havens\./); assert.match(m, /\*\*Ashhome\*\* \(ruin, Havens\): Burned long ago/);
   assert.ok(!/Ashhome/.test(IS.toMarkdown(IS.document(reg, s, {})))); IS.dropMark(s, k.id); assert.equal(s.map.marks.length, 0);
 });
+test('correcting a place adds no trail, and a landmark carries you with it', () => {
+  const s = IS.newCampaign('x', ['ironsworn']), k = IS.setMark(s, { x: 50, y: 60, kind: 'camp', name: 'Camp', note: '' }); IS.moveTo(s, 50, 60); IS.moveTo(s, 90, 90); IS.placeAt(s, 95, 99);
+  assert.deepEqual(s.map.at, { x: 95, y: 99 }); assert.equal(s.map.trail.length, 1); IS.setMark(s, { ...k, x: 55, y: 66 }); assert.deepEqual(s.map.trail, [{ x: 55, y: 66 }]); assert.deepEqual(s.map.at, { x: 95, y: 99 });
+  IS.moveTo(s, 55, 66); IS.setMark(s, { ...s.map.marks[0], x: 70, y: 70 }); assert.equal(IS.markAt(s).name, 'Camp');
+});

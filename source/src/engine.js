@@ -70,8 +70,11 @@ const NOMAP = { at: null, trail: [], marks: [] };
 IS.mapOf = s => s.map || NOMAP;
 const mapW = s => s.map || (s.map = { at: null, trail: [], marks: [] });
 IS.moveTo = (s, x, y) => { const m = mapW(s); if (m.at) m.trail = [...m.trail, m.at].slice(-80); m.at = { x: Math.round(x), y: Math.round(y) }; };
+// Corrects the marker's place: no trail point is added.
+IS.placeAt = (s, x, y) => { mapW(s).at = { x: Math.round(x), y: Math.round(y) }; };
 IS.clearTrail = s => { mapW(s).trail = []; };
-IS.setMark = (s, k) => { const m = mapW(s), i = m.marks.findIndex(x => x.id === k.id); if (i < 0) m.marks.push({ ...k, id: IS.uid() }); else m.marks[i] = k; return i < 0 ? m.marks.at(-1) : k; };
+// Moving a landmark takes along the character standing there and the trail points on it.
+IS.setMark = (s, k) => { const m = mapW(s), i = m.marks.findIndex(x => x.id === k.id); if (i < 0) m.marks.push({ ...k, id: IS.uid() }); else { const o = m.marks[i], mv = q => q && q.x === o.x && q.y === o.y ? { x: k.x, y: k.y } : q; if (o.x !== k.x || o.y !== k.y) { m.at = mv(m.at); m.trail = m.trail.map(mv); } m.marks[i] = k; } return i < 0 ? m.marks.at(-1) : k; };
 IS.dropMark = (s, id) => { const m = mapW(s); m.marks = m.marks.filter(x => x.id !== id); };
 // The landmark the character is standing at, if any.
 IS.markAt = s => { const m = IS.mapOf(s); return m.at && m.marks.find(k => k.x === m.at.x && k.y === m.at.y) || null; };
