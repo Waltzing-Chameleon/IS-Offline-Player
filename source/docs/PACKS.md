@@ -63,3 +63,7 @@ Set `"earned": true` on an asset that has to be earned in play. The random picke
 ## Quick reference and glossary
 
 `rules` entries fill the quick reference and `glossary` entries the glossary. Both are `{"id", "name", "text", "see": ["move-id"]}`. A rules entry can also have `"table": [["Heading", "Heading"], ["cell", "cell"]]`. Lines starting with `•` become bullets.
+
+## Map
+
+A region can have `"area"`, a list of `[x, y]` corners on the 1545 by 2000 map, and `"label": [x, y, degrees]` for its name. Areas may overlap; the smallest one that holds a point wins.

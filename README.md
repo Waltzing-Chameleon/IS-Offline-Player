@@ -25,4 +25,6 @@ Rebuild and test (Node 22.2 or newer). The build also updates the files at the t
 
 This is an unofficial fan project. It is based on [Ironsworn](https://www.ironswornrpg.com) by Shawn Tomkin, licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The rules text has been shortened and rearranged for the app, and stays under that licence: non-commercial use only, keep the credit, and share changes under the same terms.
 
+The map is adapted from the [Ironlands Hand-Drawn Map](https://notofthisworld.itch.io/ironlands-map) by NotofThisWorld, CC BY-NC-SA 4.0. It has been recolored and relabeled, and the result is under the same license.
+
 Icons are from [game-icons.net](https://game-icons.net) (CC BY 3.0) and fonts are under the SIL Open Font License. Details are in `licenses.txt`.

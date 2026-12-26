@@ -28,6 +28,7 @@ IS.document = (reg, s, opts) => {
   }
   if (opts.world) {
     const ts = [...reg.truths.values()].filter(t => s.truths[t.id]); if (ts.length) { p('h2', 'The world'); for (const t of ts) { p('h3', t.name); paras('p', s.truths[t.id].text); } }
+    const mp = IS.mapOf(s); if (mp.at || mp.marks.length) { const where = q => (IS.regionAt(reg, q.x, q.y) || { name: 'Open sea' }).name, here = IS.markAt(s); p('h2', 'The map'); if (mp.at) p('p', `Now ${here ? `at ${here.name}, ` : 'in '}${where(mp.at)}.`); for (const k of mp.marks) p('li', R(k.name, true), ` (${IS.MARKS.find(z => z[0] === k.kind)?.[1].toLowerCase() || 'landmark'}, ${where(k)})${k.note ? ': ' + k.note.replace(/\s*\n\s*/g, ' ') : ''}`); }
     if (s.notes.length) { p('h2', 'People, places and notes'); for (const n of s.notes) { p('h3', n.title || 'Note'); paras('p', n.text || ''); } }
   }
   p('h2', 'The story');

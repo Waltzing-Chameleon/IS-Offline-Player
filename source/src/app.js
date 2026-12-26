@@ -4,6 +4,7 @@ const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&a
 const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t, sign = IS.sign;
 const MET = ['health', 'spirit', 'supply', 'momentum'];
 let camps = {}, userPacks = {}, learn = {}, meta = {}, s = null, reg = null;
+const M = core.map, V = { k: 1, x: M.w / 2, y: M.h / 2 };
 const ui = { tab: 'play', sheet: null, limit: 60, draft: '' };
 
 /* ---------- persistence ---------- */
@@ -18,7 +19,7 @@ let failed = false;
 const put = (k, v) => IS.store.set(k, v).then(() => { failed = false; }, () => { if (!failed) { failed = true; toast('Could not save. Make a backup now from the More tab.'); } });
 const save = () => { if (s) { s.updated = Date.now(); put('c:' + s.id, s); } };
 const buildReg = () => { reg = IS.registry([core, ...(s ? s.packs : []).map(id => userPacks[id]).filter(Boolean)]); };
-const open = id => { s = camps[id] || null; meta.current = id; put('meta', meta); buildReg(); ui.tab = 'play'; ui.sheet = null; ui.draft = s ? s.draft || '' : ''; ui.limit = 60; ui.bottom = true; };
+const open = id => { s = camps[id] || null; meta.current = id; put('meta', meta); buildReg(); ui.tab = 'play'; ui.sheet = ui.sel = ui.mvMark = null; Object.assign(V, { k: 1 }); ui.draft = s ? s.draft || '' : ''; ui.limit = 60; ui.bottom = true; };
 const act = (label, fn) => { IS.snapshot(s, label); fn(); save(); };
 
 /* ---------- small pieces ---------- */
@@ -89,7 +90,7 @@ const more = () => `<main id="main">${title('teal', 'ui:more', s.name)}${IS.stor
 <div class="list">${btn('session', li('ember', 'ui:play') + 'Start a new session<small>Adds a dated heading to your story</small>')}${btn('sheet', li('sapphire', 'ui:story') + 'Export the story<small>Markdown, ODT or PDF</small>', 'export')}${btn('sheet', li('rose', 'ui:note') + 'People, places and notes<small>' + s.notes.length + ' saved</small>', 'notes')}${btn('sheet', li('emerald', 'oracle:Places') + 'Your truths<small>What is true in your Ironlands</small>', 'truths')}${btn('sheet', li('sapphire', 'ui:foe') + 'Foes, regions and quest starters', 'world')}</div>
 <h2>Rules</h2><div class="list">${btn('ref', li('sapphire', 'ui:list') + 'Quick reference<small>Rolls, momentum, ranks, fighting, recovery</small>', 'rules')}${btn('ref', li('amethyst', 'ui:story') + 'Glossary<small>What each term means</small>', 'glossary')}</div>${themeSeg()}<h2>Keep it safe</h2><div class="list">${btn('backup', li('amber', 'ward') + 'Back up this campaign<small>One file that restores everything</small>')}${btn('restore', li('teal', 'ui:import') + 'Import a campaign<small>A backup, an export, or notes from elsewhere</small>')}</div>
 <h2>Campaigns and rules</h2><div class="list">${btn('sheet', li('sapphire', 'banner-sworn') + 'Rename this campaign', 'rename')}${btn('sheet', li('emerald', 'ui:track') + 'Switch or start a campaign<small>' + Object.keys(camps).length + ' on this device</small>', 'camps')}${btn('sheet', li('amethyst', 'ui:list') + 'Rule packs<small>' + reg.packs.map(p => esc(p.name)).join(', ') + '</small>', 'packs')}</div>
-<p class="dim credit">${reg.packs.map(p => esc(p.credit || '')).join('<br>')}<br>Icons by Lorc, Delapouite and contributors, game-icons.net, CC BY 3.0. Fonts IM Fell English SC and Alegreya, SIL Open Font License.</p></main>`;
+<p class="dim credit">${reg.packs.map(p => esc(p.credit || '')).join('<br>')}<br>Icons by Lorc, Delapouite and contributors, game-icons.net, CC BY 3.0. Fonts IM Fell English SC and Alegreya, SIL Open Font License. Map by NotofThisWorld (notofthisworld.itch.io), recolored and relabeled for this app, CC BY-NC-SA 4.0.</p></main>`;
 /* ---------- rules reference ---------- */
 const refBody = x => fmt(x.text) + (x.table ? `<table class="ref">${x.table.map((r, i) => `<tr>${r.map(c => i ? `<td>${esc(c)}</td>` : `<th scope="col">${esc(c)}</th>`).join('')}</tr>`).join('')}</table>` : '') + (x.see ? `<div class="chips">${x.see.map(id => reg.moves.get(id)).filter(Boolean).map(m => btn('look', moveIc(m, 'sm') + esc(m.name), m.name, 'chip')).join('')}</div>` : '');
 const refItem = (k, x, o) => `<details id="d-q-${k}-${x.id}${o ? '-o' : ''}" ${o ? 'open' : ''}><summary>${k === 'moves' ? moveIc(x, 'sm') : ''}${esc(x.name)}</summary>${refBody(x)}</details>`;
@@ -240,7 +241,7 @@ const SH = {
   assets() { return sh('Assets', `<label class="f"><span>Search</span><input id="i-aq" data-m="aq" value="${esc(ui.aq || '')}" placeholder="bow, ritual, stealth"></label><div id="alist">${assetList()}</div>`); },
   ability() { const [u, i] = ui.sheet.v.split('|'), a = IS.asset(s, u), d = reg.assets.get(a.asset), b = d.abilities[i]; return sh(d.name, fmt(b.text), a.on[i] ? btn('setab', 'Unmark this ability', '0', 'quiet') : btn('setab', 'Mark for free', '0', 'quiet') + btn('setab', 'Upgrade for 2 experience', '2', 'go', IS.xpFree(s) >= 2 ? '' : 'disabled')); },
   confirm() { const c = ui.sheet; return sh(c.title, `<p>${esc(c.text)}</p>`, btn('close', 'Keep it', '', 'quiet') + btn('yes', esc(c.yes), '', 'go danger')); },
-  export() { const x = ui.exp; const tg = (k, l, d) => `<label class="tog"><input type="checkbox" data-a="exp" data-v="${k}" ${x[k] ? 'checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`; return sh('Export the story', `<h3>Include</h3>${tg('mechanics', 'Moves and rolls', 'Every roll, oracle answer and note. Leave off for a clean read.')}${tg('sheet', 'Character sheet', 'Stats, assets, vows and bonds')}${tg('world', 'World', 'Your truths, people and places')}<h3>Format</h3><div class="grid3">${btn('doexport', '<b>PDF</b><small>Read and share</small>', 'pdf', 'mv')}${btn('doexport', '<b>ODT</b><small>Edit in Docs, Word, LibreOffice</small>', 'odt', 'mv')}${btn('doexport', '<b>Markdown</b><small>Plain text</small>', 'md', 'mv')}</div>`); },
+  export() { const x = ui.exp; const tg = (k, l, d) => `<label class="tog"><input type="checkbox" data-a="exp" data-v="${k}" ${x[k] ? 'checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`; return sh('Export the story', `<h3>Include</h3>${tg('mechanics', 'Moves and rolls', 'Every roll, oracle answer and note. Leave off for a clean read.')}${tg('sheet', 'Character sheet', 'Stats, assets, vows and bonds')}${tg('world', 'World', 'Your truths, map, people and places')}<h3>Format</h3><div class="grid3">${btn('doexport', '<b>PDF</b><small>Read and share</small>', 'pdf', 'mv')}${btn('doexport', '<b>ODT</b><small>Edit in Docs, Word, LibreOffice</small>', 'odt', 'mv')}${btn('doexport', '<b>Markdown</b><small>Plain text</small>', 'md', 'mv')}</div>`); },
   rename() { return sh('Rename campaign', field('r.name', 'Campaign name', ui.rname ?? s.name), btn('dorename', 'Save', '', 'go')); },
   notes() { return sh('People, places and notes', s.notes.map((n, i) => btn('note', `<b>${esc(n.title || 'Note')}</b><small>${esc((n.text || '').slice(0, 90))}</small>`, i, 'mv')).join('') || '<p class="dim">Nothing saved yet.</p>', btn('note', 'Add note', 'new', 'go')); },
   note() { const n = ui.sheet.n; return sh('Note', field('no.title', 'Name', n.title) + area('no.text', 'Details', n.text, 7), (ui.sheet.i >= 0 ? btn('delnote', 'Delete', '', 'quiet') : '') + btn('savenote', 'Save', '', 'go')); },
@@ -248,16 +249,48 @@ const SH = {
   world() { const g = {}; for (const f of reg.foes.values()) (g[f.group] = g[f.group] || []).push(f); return sh('Foes and regions', `<h3>Regions</h3>${[...reg.regions.values()].map(r => `<details id="d-r-${r.id}"><summary>${esc(r.name)}</summary><p>${esc(r.text)}</p><p class="dim">Quest starter: ${esc(r.quest)}</p></details>`).join('')}${Object.entries(g).map(([n, fs]) => `<h3>${esc(n)}</h3>${fs.map(f => `<details id="d-f-${f.id}"><summary>${ic('ruby', '', f.icon, 'foe:' + f.id, 'ui:foe')}${esc(f.name)}<small>${cap(f.rank)}</small></summary>${foeCard(f)}</details>`).join('')}`).join('')}`); },
   import() { return sh('Import a campaign', `<p>Bring in a backup from this app and it opens exactly as you left it.</p><p>Anything else (an export, a play journal, your own notes) goes in the journal. Character details it recognises are filled in, and you check them before it opens.</p>${btn('readfile', '<b>Choose a file</b><small>Backup, Markdown, text, ODT or Word (.docx)</small>', '', 'mv')}${area('im.text', 'Or paste it here', ui.sheet.text || '', 7, 'placeholder="Name: Tova&#10;Edge 1, Heart 2, Iron 1, Shadow 2, Wits 3&#10;Vow: Avenge the village (extreme)&#10;&#10;Session 1&#10;We left at dawn…"')}<details id="d-tidy"><summary>Notes very messy?</summary>${tidyHelp}</details>`, (navigator.clipboard && navigator.clipboard.readText ? btn('pasteclip', 'Paste from clipboard', '', 'quiet') : '') + btn('readpaste', 'Import text', '', 'go')); },
   camps() { return sh('Campaigns', draftCard() + Object.values(camps).sort((a, b) => b.updated - a.updated).map(c => `<div class="card row">${btn('open', `<b>${esc(c.name)}</b><small>${esc(c.char.name)}${c === s ? ', open now' : ''}</small>`, c.id, 'plain')}${btn('delcamp', 'Delete', c.id, 'quiet')}</div>`).join(''), btn('restore', 'Import', '', 'quiet') + btn('create', 'New campaign', '', 'go')); },
+  mark() { const k = ui.sheet.m; return sh(k.id ? 'Landmark' : 'New landmark', `${field('mk.name', 'Name', k.name, 'placeholder="Cinderhome"')}<h3>Kind</h3><div class="chips kinds">${IS.MARKS.map(([v, l]) => btn('mkind', markIc({ kind: v }, 'sm') + l, v, 'chip' + (k.kind === v ? ' on' : ''), `aria-pressed="${k.kind === v}"`)).join('')}</div>${area('mk.note', 'Notes', k.note, 4)}<p class="dim">${esc(regName(k))}</p>`, (k.id ? btn('mdrop', 'Delete', k.id, 'quiet') : '') + btn('msave', 'Save', '', 'go')); },
+  marks() { const l = IS.mapOf(s).marks; return sh('Landmarks', l.length ? `<div class="list">${[...l].sort((a, b) => a.name.localeCompare(b.name)).map(k => btn('mshow', markIc(k) + `${esc(k.name)}<small>${esc(kindOf(k))}, ${esc(regName(k))}</small>`, k.id)).join('')}</div>` : '<p class="dim">None yet. Tap a place on the map, then Add landmark.</p>'); },
+  region() { const r = reg.regions.get(ui.sheet.id); return sh(r.name, `<p>${esc(r.text)}</p><p class="dim">Quest starter: ${esc(r.quest)}</p>`); },
   packs() { return sh('Rule packs', `<p>A pack adds moves, assets, oracles, foes and new kinds of progress track, such as delve sites. Packs are on or off per campaign.</p><div class="card"><b>Ironsworn</b><small>Core rules, always on</small></div>${Object.values(userPacks).map(p => `<div class="card row"><label class="chk"><input type="checkbox" data-a="packon" data-v="${esc(p.id)}" ${s.packs.includes(p.id) ? 'checked' : ''}><span><b>${esc(p.name)}</b><small>Version ${esc(p.version || '?')}</small></span></label>${btn('delpack', 'Remove', p.id, 'quiet')}</div>`).join('')}`, btn('addpack', 'Add a pack file', '', 'go')); },
 };
 const foeCard = f => `<div class="foecard card"><p><b>${cap(f.rank)}</b>, inflicts ${IS.rankValue(f.rank)} harm</p>${[['Features', f.features], ['Drives', f.drives], ['Tactics', f.tactics]].map(([k, v]) => `<p><b>${k}:</b> ${esc(v.join('; '))}</p>`).join('')}<p>${esc(f.text)}</p><p class="dim">Quest starter: ${esc(f.quest)}</p>${f.truth ? `<p class="dim">Your truth: ${esc(f.truth)}</p>` : ''}</div>`;
+
+/* ---------- map ---------- */
+const regName = q => (IS.regionAt(reg, q.x, q.y) || { name: 'Open sea' }).name;
+const kindOf = k => (IS.MARKS.find(z => z[0] === k.kind) || IS.MARKS.at(-1))[1];
+const markIc = (k, cls = '') => ic(k.kind === 'danger' ? 'ruby' : 'amber', cls, 'mark:' + k.kind, 'mark:other');
+const pos = q => `left:${q.x / M.w * 100}%;top:${q.y / M.h * 100}%`;
+const dist = q => { const a = IS.mapOf(s).at; if (!a) return ''; const n = Math.hypot(a.x - q.x, a.y - q.y) * M.miles; return n < 5 ? 'Right where you are' : `About ${n < 20 ? Math.round(n) : Math.round(n / 5) * 5} miles from you in a straight line`; };
+const mapBar = () => {
+  const m = IS.mapOf(s), q = ui.sel, k = q && q.mark && m.marks.find(z => z.id === q.mark), row = (b, sm, bs, x = '') => `<div class="row"><span><b>${esc(b)}</b><small>${esc(sm)}</small></span>${x}</div><div class="chips">${bs}</div>`, X = btn('msel', '×', '', 'x', 'aria-label="Clear selection"');
+  if (ui.mvMark) return row('Move ' + ui.mvMark.name, 'Tap its new place on the map.', btn('mcancel', 'Cancel', '', 'chip'));
+  if (k) return row(k.name, `${kindOf(k)}, ${regName(k)}. ${dist(k) || k.note}`, btn('mhere', 'I’m here', '', 'chip strong') + btn('medit', 'Details', k.id, 'chip') + btn('mmove', 'Move', k.id, 'chip'), X);
+  if (q) { const r = IS.regionAt(reg, q.x, q.y); return row(regName(q), dist(q) || 'Mark this as where you are, or as a landmark.', btn('mhere', 'I’m here', '', 'chip strong') + btn('madd', 'Add landmark', '', 'chip') + (r ? btn('mregion', 'About', r.id, 'chip') : ''), X); }
+  const at = IS.markAt(s);
+  return row(m.at ? (at ? `You are at ${at.name}` : `You are in the ${regName(m.at)}`).replace('in the Open sea', 'on the open sea') : 'Where are you?', m.at ? `${at ? regName(at) + '. ' : ''}Tap the map to travel or add a landmark.` : 'Tap the map to mark your place or add a landmark.', btn('sheet', `Landmarks (${m.marks.length})`, 'marks', 'chip') + (m.at ? btn('mfind', 'Find me', '', 'chip') : '') + (m.trail.length ? btn('mtrail', 'Clear trail', '', 'chip') : ''));
+};
+const mapView = () => {
+  const m = IS.mapOf(s), q = ui.sel && !ui.sel.mark ? ui.sel : null, tr = m.at ? [...m.trail, m.at] : [];
+  return `<main id="main" class="map"><div class="mapbox" id="mapbox"><div class="mapin" id="mapin" role="img" aria-label="Map of the Ironlands"><div class="mapimg"></div>${tr.length > 1 ? `<svg class="trail" viewBox="0 0 ${M.w} ${M.h}"><polyline points="${tr.map(z => z.x + ',' + z.y).join(' ')}"/></svg>` : ''}</div><div class="mapin pins" id="mappins">${[...reg.regions.values()].filter(r => r.label).map(r => `<span class="rl" style="${pos({ x: r.label[0], y: r.label[1] })};--r:${r.label[2]}deg"><span>${esc(r.name)}</span></span>`).join('')}${m.marks.map(k => `<button type="button" class="pin ${esc(k.kind)}${ui.sel && ui.sel.mark === k.id ? ' on' : ''}" data-a="mpin" data-v="${k.id}" style="${pos(k)}" aria-label="${esc(k.name)}, ${kindOf(k)}">${glyph('mark:' + k.kind, 'mark:other')}<span>${esc(k.name)}</span></button>`).join('')}${m.at ? `<span class="you" style="${pos(m.at)}" role="img" aria-label="You are here">${glyph('ui:char')}</span>` : ''}${q ? `<i class="cross" style="${pos(q)}"></i>` : ''}</div><div class="mapctl">${btn('mzoom', '+', '1.6', '', 'aria-label="Zoom in"')}${btn('mzoom', '−', '0.625', '', 'aria-label="Zoom out"')}</div></div><div class="mapbar">${mapBar()}</div></main>`;
+};
+// V is the map point in the middle of the box, and the zoom relative to seeing the whole map.
+const mapFit = () => { const b = $('#mapbox'); return b ? { w: b.clientWidth, h: b.clientHeight, f: Math.min(b.clientWidth / M.w, b.clientHeight / M.h) } : null; };
+const drawMap = () => {
+  const z = mapFit(); if (!z || !z.w) return; V.k = Math.max(1, Math.min(9, V.k)); const c = z.f * V.k, hw = z.w / 2 / c, hh = z.h / 2 / c;
+  V.x = hw * 2 >= M.w ? M.w / 2 : Math.max(hw, Math.min(M.w - hw, V.x)); V.y = hh * 2 >= M.h ? M.h / 2 : Math.max(hh, Math.min(M.h - hh, V.y));
+  const l = z.w / 2 - V.x * c, t = z.h / 2 - V.y * c, a = $('#mapin').style, p = $('#mappins').style;
+  a.width = M.w + 'px'; a.height = M.h + 'px'; a.transform = `translate(${l}px,${t}px) scale(${c})`; a.setProperty('--c', c); p.width = M.w * c + 'px'; p.height = M.h * c + 'px'; p.transform = `translate(${l}px,${t}px)`; $('#mappins').classList.toggle('near', V.k >= 1.8);
+};
+const zoomAt = (n, px, py) => { const z = mapFit(), c = z.f * V.k, mx = V.x + (px - z.w / 2) / c, my = V.y + (py - z.h / 2) / c; V.k = Math.max(1, Math.min(9, V.k * n)); const d = z.f * V.k; V.x = mx - (px - z.w / 2) / d; V.y = my - (py - z.h / 2) / d; drawMap(); };
+const lookAt = q => { V.x = q.x; V.y = q.y; V.k = Math.max(V.k, 2.6); };
 
 /* ---------- desktop ---------- */
 // From 1000px up, the journal stays in the middle and the chosen tab sits beside it.
 const wideQ = matchMedia('(min-width:1000px)'), wide = () => wideQ.matches;
 wideQ.addEventListener('change', () => render());
-const TABS = { char: charView, quests, oracles, moves: movesTab, rules: rulesTab, more };
-const desk = () => { const k = ui.side = TABS[ui.side] ? ui.side : 'char'; return header() + `<nav>${[['char', 'Character'], ['quests', 'Quests'], ['oracles', 'Oracles'], ['moves', 'Moves'], ['rules', 'Rules'], ['more', 'More']].map(([v, l]) => btn('tab', glyph({ moves: 'ui:track', rules: 'ui:list' }[v] || 'ui:' + v) + l, v, v === k ? 'on' : '', v === k ? 'aria-current="page"' : '')).join('')}</nav><div class="mid">${play()}</div><aside id="side" class="side" aria-label="Details">${TABS[k]().replace('<main id="main">', '').replace(/<\/main>$/, '')}</aside>`; };
+const TABS = { char: charView, quests, map: mapView, oracles, moves: movesTab, rules: rulesTab, more };
+const desk = () => { const k = ui.side = TABS[ui.side] ? ui.side : 'char'; return header() + `<nav>${[['char', 'Character'], ['quests', 'Quests'], ['map', 'Map'], ['oracles', 'Oracles'], ['moves', 'Moves'], ['rules', 'Rules'], ['more', 'More']].map(([v, l]) => btn('tab', glyph({ moves: 'ui:moves', rules: 'ui:list' }[v] || 'ui:' + v) + l, v, v === k ? 'on' : '', v === k ? 'aria-current="page"' : '')).join('')}</nav><div class="mid">${play()}</div><aside id="side" class="side ${k}" aria-label="Details">${TABS[k]().replace(/^<main id="main"[^>]*>/, '').replace(/<\/main>$/, '')}</aside>`; };
 
 /* ---------- render ---------- */
 let inHist = false, lastSheet = null, lastTab = null, lastSide = null;
@@ -267,15 +300,15 @@ const render = () => {
   const mp = $('#main'), sp = $('#sbody'), my = mp ? mp.scrollTop : 0, sy = sp ? sp.scrollTop : 0, openD = new Set([...document.querySelectorAll('details')].filter(d => d.open).map(d => d.id)), had = new Set([...document.querySelectorAll('details')].map(d => d.id));
   const step = ui.create ? ui.create.step : '', tab = !s ? (ui.create ? 'create' : 'start') : ui.create ? 'create' : ui.tab, sk = ui.sheet ? ui.sheet.k + (ui.sheet.id || '') : null;
   const W = wide(), sd = $('#side'), dy = sd ? sd.scrollTop : 0;
-  let h; if (tab === 'start') h = start(); else if (tab === 'create') h = createView(); else if (W) h = desk(); else h = header() + ({ play, char: charView, quests, oracles, more })[tab]() + `<nav>${[['play', 'Play'], ['char', 'Character'], ['quests', 'Quests'], ['oracles', 'Oracles'], ['more', 'More']].map(([k, l]) => btn('tab', glyph('ui:' + k) + l, k, k === tab ? 'on' : '', k === tab ? 'aria-current="page"' : '')).join('')}</nav>`;
-  root.className = tab + (W ? ' wide' : ''); root.innerHTML = h + (ui.sheet ? SH[ui.sheet.k]() : '');
+  let h; if (tab === 'start') h = start(); else if (tab === 'create') h = createView(); else if (W) h = desk(); else h = header() + ({ play, char: charView, quests, map: mapView, oracles, more })[tab]() + `<nav>${[['play', 'Play'], ['char', 'Character'], ['quests', 'Quests'], ['map', 'Map'], ['oracles', 'Oracles'], ['more', 'More']].map(([k, l]) => btn('tab', glyph('ui:' + k) + l, k, k === tab ? 'on' : '', k === tab ? 'aria-current="page"' : '')).join('')}</nav>`;
+  root.className = tab + (W ? ' wide' : '') + (W && s && !ui.create && (ui.side || '') === 'map' ? ' bigmap' : ''); root.innerHTML = h + (ui.sheet ? SH[ui.sheet.k]() : '');
   document.querySelectorAll('details').forEach(d => { if (had.has(d.id)) d.open = openD.has(d.id); });
   const m = $('#main'); if (m) m.scrollTop = tab === 'play' && (ui.bottom || lastTab !== tab) ? m.scrollHeight : lastTab === tab + step && !ui.top ? my : 0; if (step !== '' && lastTab !== tab + step && !ui.sheet) { const t = $('main h1'); if (t) t.focus({ preventScroll: true }); } ui.bottom = ui.top = false;
   const sn = $('#side'); if (sn && lastSide === ui.side && !ui.refTop) sn.scrollTop = dy; lastSide = sn ? ui.side : null;
   if (sk && sk === lastSheet && ui.refTop) $('#sbody').scrollTop = 0; else if (sk && sk === lastSheet) { const b = $('#sbody'); if (b) b.scrollTop = sy; }
   else if (sk) { const t = $('.shead h2'); if (t) t.focus({ preventScroll: true }); $('.sheet').classList.add('in'); }
   if (sk === lastSheet && key && lastTab === tab + step) { const e = (ui.sheet && $('.sheet').querySelector(key)) || root.querySelector(key); if (e) { e.focus({ preventScroll: true }); if (sel && e.setSelectionRange) try { e.setSelectionRange(...sel); } catch (_) {} } }
-  ui.refTop = false; lastSheet = sk; lastTab = tab + step;
+  drawMap(); ui.refTop = false; lastSheet = sk; lastTab = tab + step;
   if ((ui.sheet || ui.create) && !inHist) { inHist = true; history.pushState({ sheet: 1 }, ''); }
 };
 const sheet = (k, x = {}) => { ui.sheet = { k, ...x }; };
@@ -324,7 +357,9 @@ const saveFile = async (name, data, type) => {
 };
 const pickFile = cb => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { cb(JSON.parse(await f.text())); } catch (e) { toast('That file could not be read: ' + e.message); } render(); }; i.click(); };
 const confirmDo = (title, text, yes, fn) => { ui.sheet = { k: 'confirm', title, text, yes, fn }; };
-const checkCampaign = c => c && c.v === 1 && typeof c.id === 'string' && typeof c.name === 'string' && c.char && c.char.stats && Array.isArray(c.char.assets) && Array.isArray(c.log) && Array.isArray(c.tracks) && Array.isArray(c.pending) && Array.isArray(c.next) && c.bonds && Array.isArray(c.bonds.list) && Array.isArray(c.packs) && Array.isArray(c.notes) && Array.isArray(c.undo) && c.truths;
+const isPt = q => q && Number.isFinite(q.x) && Number.isFinite(q.y);
+const mapOk = m => !m || (!m.at || isPt(m.at)) && Array.isArray(m.trail) && m.trail.every(isPt) && Array.isArray(m.marks) && m.marks.every(k => isPt(k) && /^[\w-]+$/.test(k.id) && [k.name, k.kind, k.note].every(t => typeof t === 'string'));
+const checkCampaign = c => c && mapOk(c.map) && c.v === 1 && typeof c.id === 'string' && typeof c.name === 'string' && c.char && c.char.stats && Array.isArray(c.char.assets) && Array.isArray(c.log) && Array.isArray(c.tracks) && Array.isArray(c.pending) && Array.isArray(c.next) && c.bonds && Array.isArray(c.bonds.list) && Array.isArray(c.packs) && Array.isArray(c.notes) && Array.isArray(c.undo) && c.truths;
 const loadBackup = d => {
   if (d.format !== 'ironsworn-campaign' || !checkCampaign(d.campaign)) { if (d.format === 1) throw Error('that’s a rule pack. Add it under More, Rule packs'); throw Error('it isn’t a campaign backup from this app'); }
   for (const p of d.packs || []) if (!IS.checkPack(p).length && !userPacks[p.id]) { userPacks[p.id] = p; put('p:' + p.id, p); }
@@ -336,10 +371,15 @@ const takeImport = (text, file) => { buildRegFor([]); let r; try { r = IS.readCa
 const usesPack = id => { const p = userPacks[id]; if (!p) return false; const has = (l, x) => (p[l] || []).some(y => y.id === x); return s.tracks.some(t => has('trackTypes', t.type)) || s.char.assets.some(a => has('assets', a.asset)) || s.pending.some(q => q.type === 'table' ? has('oracles', q.table) : has('moves', q.move)) || !!(s.roll && has('moves', s.roll.move)); };
 
 const A = {
+  mzoom(v) { const z = mapFit(); zoomAt(+v, z.w / 2, z.h / 2); }, msel() { ui.sel = null; }, mpin(v) { if (ui.mvMark) return; ui.sel = { mark: v }; }, mfind() { lookAt(IS.mapOf(s).at); ui.sel = null; }, mcancel() { ui.mvMark = null; },
+  mhere() { const q = ui.sel.mark ? IS.mapOf(s).marks.find(k => k.id === ui.sel.mark) : ui.sel; act('travel', () => IS.moveTo(s, q.x, q.y)); ui.sel = null; }, mtrail() { act('clear trail', () => IS.clearTrail(s)); },
+  madd() { sheet('mark', { m: { x: ui.sel.x, y: ui.sel.y, kind: 'settlement', name: '', note: '' } }); }, medit(v) { sheet('mark', { m: { ...IS.mapOf(s).marks.find(k => k.id === v) } }); }, mkind(v) { ui.sheet.m.kind = v; },
+  msave() { const k = ui.sheet.m; k.name = k.name.trim() || kindOf(k); act('landmark', () => { ui.sel = { mark: IS.setMark(s, k).id }; }); ui.sheet = null; }, mdrop(v) { act('delete landmark', () => IS.dropMark(s, v)); ui.sel = ui.sheet = null; toast('Landmark deleted. Undo brings it back.'); },
+  mmove(v) { ui.mvMark = IS.mapOf(s).marks.find(k => k.id === v); }, mshow(v) { ui.sheet = null; ui.sel = { mark: v }; lookAt(IS.mapOf(s).marks.find(k => k.id === v)); }, mregion(v) { sheet('region', { id: v }); },
   ref(v) { if (v) { ui.rt = v; ui.rq = ''; } if (wide() && s && !ui.create) ui.tab = 'rules'; else sheet('ref'); }, reft(v) { ui.rt = v; }, look(v) { ui.rq = v; ui.refTop = true; },
   smove(v) { ui.moveText = ui.draft.trim(); ui.fromSuggest = null; ui.sheet = { k: 'moves' }; A.move(v); },
   theme(v) { meta.theme = v; put('meta', meta); applyTheme(); },
-  tab(v) { ui.tab = v; ui.sheet = null; if (v !== 'oracles') ui.last = null; }, close() { flush(); if (ui.back) { ui.sheet = ui.back; ui.back = null; } else ui.sheet = null; ui.rname = null; }, back() { ui.sheet = ui.back; ui.back = null; },
+  tab(v) { ui.tab = v; ui.sheet = null; ui.sel = ui.mvMark = null; if (v !== 'oracles') ui.last = null; }, close() { flush(); if (ui.back) { ui.sheet = ui.back; ui.back = null; } else ui.sheet = null; ui.rname = null; }, back() { ui.sheet = ui.back; ui.back = null; },
   undo() { const l = IS.undo(s); if (l) { save(); ui.sheet = null; ui.draft = s.draft || ui.draft; toast('Undid: ' + l); ui.bottom = true; } }, more() { ui.limit += 80; },
   meter(v) { sheet('meter', { m: v }); }, init() { act('initiative', () => { s.combat.init = s.combat.init === 'you' ? 'foe' : 'you'; }); },
   adj(v) { const [m, d] = v.split('|'); act(m, () => { s.char[m] = Math.max(m === 'momentum' ? -6 : 0, Math.min(IS.maxMeter(reg, s, m), s.char[m] + +d)); }); },
@@ -422,12 +462,30 @@ app.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sheet) { A.c
   if (e.key === 'Tab' && ui.sheet) { const f = [...document.querySelectorAll('.sheet button:not(:disabled),.sheet input,.sheet select,.sheet textarea,.sheet summary')].filter(x => x.offsetParent); if (!f.length) return; const i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } } });
 const relabel = () => { const b = $('[data-a=nnext]'); if (b) b.textContent = nextLabel(ui.create); document.querySelectorAll('.truthopt.on').forEach(e => { const n = ui.create, k = steps(n)[n.step], id = k.slice(2); if (k === 'spark' ? !e.textContent.endsWith(n.spark) || !n.spark : !(n.truths[id] && n.truths[id].i >= 0)) e.classList.remove('on'); }); };
 let t1; const lazy = () => { clearTimeout(t1); t1 = setTimeout(save, 400); };
+// Map gestures: drag to pan, pinch or wheel to zoom, tap to select.
+const touch = new Map(); let dragged = false, gap = 0;
+app.addEventListener('pointerdown', e => { const b = e.target.closest('#mapbox'); if (!b || e.target.closest('.mapctl') || e.button) return; if (!touch.size) dragged = false; touch.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY }); gap = 0; });
+app.addEventListener('pointermove', e => {
+  const t = touch.get(e.pointerId), b = $('#mapbox'); if (!t || !b) return; const z = mapFit(), dx = e.clientX - t.x, dy = e.clientY - t.y;
+  if (!dragged && touch.size < 2 && Math.hypot(e.clientX - t.sx, e.clientY - t.sy) < 7) return;
+  if (!dragged) { dragged = true; try { b.setPointerCapture(e.pointerId); } catch (_) {} }
+  t.x = e.clientX; t.y = e.clientY; const n = touch.size, c = z.f * V.k; V.x -= dx / c / n; V.y -= dy / c / n;
+  if (n === 2) { const [p, q] = [...touch.values()], g = Math.hypot(p.x - q.x, p.y - q.y), r = b.getBoundingClientRect(); if (gap) return zoomAt(g / gap, (p.x + q.x) / 2 - r.left, (p.y + q.y) / 2 - r.top, gap = g); gap = g; }
+  drawMap();
+});
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { touch.delete(e.pointerId); gap = 0; });
+app.addEventListener('wheel', e => { const b = e.target.closest('#mapbox'); if (!b) return; e.preventDefault(); const r = b.getBoundingClientRect(); zoomAt(Math.exp(-Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY)) / 300), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+app.addEventListener('click', e => {
+  const b = e.target.closest('#mapbox'); if (!b || dragged || e.target.closest('[data-a]')) return; const r = b.getBoundingClientRect(), z = mapFit(), c = z.f * V.k, x = Math.round(V.x + (e.clientX - r.left - z.w / 2) / c), y = Math.round(V.y + (e.clientY - r.top - z.h / 2) / c);
+  if (x < 0 || y < 0 || x > M.w || y > M.h) return; if (ui.mvMark) { const k = ui.mvMark; act('move landmark', () => IS.setMark(s, { ...k, x, y })); ui.mvMark = null; ui.sel = { mark: k.id }; } else ui.sel = { x, y }; render();
+});
+addEventListener('resize', () => drawMap());
 addEventListener('visibilitychange', () => { if (document.hidden && s) { clearTimeout(t1); save(); } });
 app.addEventListener('input', e => {
   const x = e.target, v = x.value; if (x.id === 'draft') { ui.draft = v; s.draft = v; return lazy(); }
   if (x.dataset.af) { const [u, f] = x.dataset.af.split('|'); IS.asset(s, u).fields[f] = v; return lazy(); }
   const m = x.dataset.m; if (!m) return; const [h, k, k2, k3] = m.split('.'), txt = i => { const o = h === 'truth' ? s.truths : ui.create.truths; if (v.trim()) o[i] = { i: -1, text: v }; else delete o[i]; if (h === 'truth') lazy(); else { saveDraft(); relabel(); } };
-  if (m === 'q') ui.q = v; else if (m === 'aq') { ui.aq = v; $('#alist').innerHTML = assetList(); } else if (m === 'rq') { ui.rq = v; x.closest('.sbody,.side').querySelector('#rlist').innerHTML = refList(); } else if (h === 'c') { s.char[k] = v; lazy(); } else if (h === 'n') { const n = ui.create; if (k3) n[k][k2][k3] = v; else if (k2 != null) n[k][k2] = v; else n[k] = v; saveDraft(); relabel(); } else if (h === 'im') ui.sheet.text = v; else if (h === 'truth' || h === 'ntruth') txt(k); else if (h === 'e') ui.sheet.t = v; else if (h === 't') { IS.track(s, ui.sheet.id)[k] = v; lazy(); } else if (h === 'b') ui.sheet.b[k] = v; else if (h === 'no') ui.sheet.n[k] = v; else if (h === 'r') ui.rname = v; else if (h === 'p') ui.price[k] = v;
+  if (m === 'q') ui.q = v; else if (m === 'aq') { ui.aq = v; $('#alist').innerHTML = assetList(); } else if (m === 'rq') { ui.rq = v; x.closest('.sbody,.side').querySelector('#rlist').innerHTML = refList(); } else if (h === 'c') { s.char[k] = v; lazy(); } else if (h === 'n') { const n = ui.create; if (k3) n[k][k2][k3] = v; else if (k2 != null) n[k][k2] = v; else n[k] = v; saveDraft(); relabel(); } else if (h === 'im') ui.sheet.text = v; else if (h === 'truth' || h === 'ntruth') txt(k); else if (h === 'e') ui.sheet.t = v; else if (h === 't') { IS.track(s, ui.sheet.id)[k] = v; lazy(); } else if (h === 'b') ui.sheet.b[k] = v; else if (h === 'no') ui.sheet.n[k] = v; else if (h === 'mk') ui.sheet.m[k] = v; else if (h === 'r') ui.rname = v; else if (h === 'p') ui.price[k] = v;
   else if (h === 'u' || h === 'nt') { const o = h === 'u' ? ui.mv : ui.nt; if (k2 != null) o[k][k2] = v; else o[k] = v; if (m === 'u.foe' && v) { const f = reg.foes.get(v); o.name = f.name; o.rank = f.rank; if (IS.RANKS.indexOf(f.rank) > 1) o.pack = 0; } if (x.dataset.r) render(); }
 });
 // The phone's back button closes the open sheet instead of leaving the app.

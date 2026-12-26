@@ -1,6 +1,7 @@
 Fonts: IM Fell English SC (digitised by Igino Marini), Alegreya and Alegreya Sans, SIL Open Font License 1.1.
 Icons: game-icons.net (Lorc, Delapouite and contributors), CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Recoloured.
 Rules text: Ironsworn by Shawn Tomkin, CC BY-NC-SA 4.0.
+Map: Ironlands Hand-Drawn Map by NotofThisWorld, https://notofthisworld.itch.io/ironlands-map, CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/. Changed: regions recolored, sea darkened, title removed, some islets redrawn, region names added by the app. The changed map is under the same license.
 
 Copyright (c) 2010, Igino Marini (mail@iginomarini.com)
 

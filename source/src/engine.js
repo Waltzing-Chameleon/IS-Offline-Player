@@ -60,6 +60,22 @@ IS.randomStats = reg => { const v = IS.shuffle(reg.statArray); return Object.fro
 // Fills up to n places. Skips assets that have to be earned in play, and ones already held.
 IS.randomAssets = (reg, n, have = []) => IS.shuffle([...reg.assets.values()].filter(a => !a.earned && !have.includes(a.id))).slice(0, n).map(a => ({ id: a.id, k: a.abilities.some(b => b.on) ? 0 : IS.d(a.abilities.length) - 1, rnd: true }));
 
+/* ---------- map ---------- */
+const inside = (x, y, a) => { let r = false; for (let i = 0, j = a.length - 1; i < a.length; j = i++) if (a[i][1] > y !== a[j][1] > y && x < (a[j][0] - a[i][0]) * (y - a[i][1]) / (a[j][1] - a[i][1]) + a[i][0]) r = !r; return r; };
+const extent = a => Math.abs(a.reduce((n, q, i) => { const b = a[(i + 1) % a.length]; return n + q[0] * b[1] - b[0] * q[1]; }, 0));
+// Areas may overlap; the smallest one that holds the point wins.
+IS.regionAt = (reg, x, y) => [...reg.regions.values()].filter(r => r.area && inside(x, y, r.area)).sort((a, b) => extent(a.area) - extent(b.area))[0] || null;
+IS.MARKS = [['settlement', 'Settlement'], ['camp', 'Camp'], ['ruin', 'Ruin'], ['danger', 'Danger'], ['quest', 'Quest'], ['sacred', 'Sacred site'], ['wild', 'Natural feature'], ['other', 'Other']];
+const NOMAP = { at: null, trail: [], marks: [] };
+IS.mapOf = s => s.map || NOMAP;
+const mapW = s => s.map || (s.map = { at: null, trail: [], marks: [] });
+IS.moveTo = (s, x, y) => { const m = mapW(s); if (m.at) m.trail = [...m.trail, m.at].slice(-80); m.at = { x: Math.round(x), y: Math.round(y) }; };
+IS.clearTrail = s => { mapW(s).trail = []; };
+IS.setMark = (s, k) => { const m = mapW(s), i = m.marks.findIndex(x => x.id === k.id); if (i < 0) m.marks.push({ ...k, id: IS.uid() }); else m.marks[i] = k; return i < 0 ? m.marks.at(-1) : k; };
+IS.dropMark = (s, id) => { const m = mapW(s); m.marks = m.marks.filter(x => x.id !== id); };
+// The landmark the character is standing at, if any.
+IS.markAt = s => { const m = IS.mapOf(s); return m.at && m.marks.find(k => k.x === m.at.x && k.y === m.at.y) || null; };
+
 /* ---------- campaign state ---------- */
 IS.newCampaign = (name, packIds) => ({
   v: 1, id: IS.uid(), name, created: Date.now(), updated: Date.now(), packs: packIds,
