@@ -6,7 +6,7 @@ An offline journal for playing Ironsworn solo. You write what your character doe
 
 Open that page in your phone's browser and choose Install app (or Add to Home screen) from the browser menu. After that it works without a connection.
 
-Campaigns are stored only in the browser that made them. Nothing is uploaded. Use More > Back up this campaign regularly.
+Campaigns are stored only in the browser that made them. Nothing is uploaded. Use More > Back up this campaign regularly. The Play screen reminds you when a campaign has 30 new entries since its last backup, or a week has passed with at least 5.
 
 ## Working on it
 

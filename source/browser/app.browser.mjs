@@ -58,6 +58,41 @@ test('backup and restore', async t => {
   await p.click('nav [data-v=play]'); await write(p, 'After the backup.'); await paste(p, b); await p.click('.sheet [data-a=yes]'); await shown(p, 'Before the backup.');
   await until(p, () => IS.store.all().then(o => !JSON.stringify(o['c:firstwinter'].log).includes('After the backup.'))); await write(p, 'Playing on.'); await saved(p, 'firstwinter', 'Playing on.'); assert.ok(!(await stored(p, 'firstwinter')).includes('After the backup.'));
 });
+// A campaign with `n` journal entries, all written `days` days ago.
+const played = (id, n, days) => camp(id, id, c => { const ts = Date.now() - days * 864e5; c.created = c.updated = ts; c.combat = c.roll = null; c.log = Array.from({ length: n }, (_, i) => ({ id: 'e' + i, ts, kind: 'story', text: 'Entry ' + i })); });
+const record = (p, id) => p.evaluate(id => IS.store.all().then(o => ((o.meta || {}).backup || {})[id]), id);
+const bar = p => p.locator('.remind').count();
+test('the backup reminder follows play, not the calendar', async t => {
+  for (const [n, days, due] of [[29, 0, 0], [30, 0, 1], [4, 60, 0], [5, 6, 0], [5, 8, 1]]) { const { p } = await scene(t, { camps: [played('a', n, days)] }); assert.equal(await bar(p), due, `${n} entries, ${days} days`); }
+});
+test('backing up clears the reminder until there is enough new play', async t => {
+  for (const size of [SMALL, PHONE, DESK]) {
+    const { p } = await scene(t, { size, camps: [played('a', 40, 1)] }); await shown(p, 'No backup recorded yet.'); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('#main').clientHeight > 100 && document.querySelector('nav').getBoundingClientRect().bottom <= innerHeight + 1));
+    await p.focus('#draft'); assert.equal(await p.locator('.remind').isVisible(), size === DESK, 'in the way of typing'); await p.evaluate(() => document.activeElement.blur());
+    const [d] = await Promise.all([p.waitForEvent('download'), p.click('.remind [data-a=backup]')]); const b = JSON.parse(fs.readFileSync(await d.path(), 'utf8')); assert.equal(b.campaign.log.length, 40);
+    await p.waitForFunction(() => !document.querySelector('.remind')); await until(p, () => IS.store.all().then(o => !!(o.meta.backup || {}).a)); await load(p); assert.equal(await bar(p), 0);
+    await write(p, 'One more.'); await p.click('nav [data-v=more]'); await shown(p, '1 new entry since');
+    await p.evaluate(() => { for (let i = 0; i < 29; i++) IS.addStory(__app.s, 'More ' + i); }); if (size !== DESK) await p.click('nav [data-v=play]'); assert.equal(await bar(p), 0, 'appears mid-session');
+    await p.click('nav [data-v=more]'); await p.click('[data-a=session]'); await shown(p, '31 new entries since your last backup.');
+  }
+});
+test('Later hides the backup reminder for three days', async t => {
+  const { p } = await scene(t, { camps: [played('a', 40, 1)] }); await p.click('[data-a=later]'); assert.equal(await bar(p), 0); await until(p, () => IS.store.all().then(o => !!(o.meta.backup || {}).a)); await load(p); assert.equal(await bar(p), 0);
+  await p.evaluate(() => IS.store.set('meta', { current: 'a', backup: { a: { later: Date.now() - 4 * 864e5 } } })); await load(p); assert.equal(await bar(p), 1);
+});
+test('a cancelled share does not count as a backup, a finished one does', async t => {
+  const { cx, p } = await scene(t, { camps: [played('a', 40, 1)] }); await p.close(); const q = await cx.newPage();
+  await q.addInitScript(() => { const mm = globalThis.matchMedia.bind(globalThis); globalThis.matchMedia = x => x.includes('coarse') ? { matches: true } : mm(x); navigator.canShare = () => true; navigator.share = async () => { if (!globalThis.agree) throw new DOMException('no', 'AbortError'); globalThis.shared = true; }; });
+  await load(q); await q.click('.remind [data-a=backup]'); await q.waitForTimeout(150); assert.equal(await bar(q), 1); assert.equal(await record(q, 'a'), undefined);
+  await q.evaluate(() => { globalThis.agree = true; }); await q.click('.remind [data-a=backup]'); await q.waitForFunction(() => globalThis.shared && !document.querySelector('.remind')); await until(q, () => IS.store.all().then(o => !!(o.meta.backup || {}).a));
+});
+test('restoring a backup counts it as one, and deleting the campaign forgets it', async t => {
+  const { p } = await scene(t, { camps: [camp('b', 'B')] }); await paste(p, { format: 'ironsworn-campaign', campaign: played('a', 40, 1), packs: [] }); await shown(p, 'Entry 39'); assert.equal(await bar(p), 0); await until(p, () => IS.store.all().then(o => !!(o.meta.backup || {}).a));
+  await p.click('nav [data-v=more]'); await p.click('[data-a=sheet][data-v=camps]'); await p.click('[data-a=delcamp][data-v=a]'); await p.click('.sheet [data-a=yes]'); await until(p, () => IS.store.all().then(o => !(o.meta.backup || {}).a && !o['c:a']));
+});
+test('the backup reminder stays out of a fight and an unfinished roll', async t => {
+  for (const x of [c => { c.combat = { init: 'you', tide: false }; }, c => { c.roll = { move: 'face-danger', name: 'Face Danger', picks: {}, ch: [1, 2] }; }]) { const c = played('a', 40, 1); x(c); const { p } = await scene(t, { camps: [c] }); assert.equal(await p.evaluate(() => __app.ui.remind), true); assert.equal(await bar(p), 0); }
+});
 test('a damaged campaign is set aside and the others still open', async t => {
   for (const change of [c => { c.log = [null]; }, c => { delete c.char.debs; }, c => { c.pending = [{ id: 'q', type: 'move', move: 'nope' }]; }, c => { delete c.char; }]) {
     const { p } = await scene(t, { camps: [camp('bad', 'Broken One', change), camp('good', 'Healthy One')] });
