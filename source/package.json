@@ -1,1 +1,1 @@
-{"name":"ironsworn-journal","private":true,"version":"1.0.0","type":"module","scripts":{"build":"node tools/build.mjs","test":"node --test"}}
+{"name":"ironsworn-journal","private":true,"version":"1.0.0","type":"module","scripts":{"build":"node tools/build.mjs","test":"node --test","test:browser":"node --test browser/app.browser.mjs"}}

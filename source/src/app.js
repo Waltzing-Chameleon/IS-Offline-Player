@@ -9,17 +9,59 @@ const ui = { tab: 'play', sheet: null, limit: 60, draft: '' };
 
 /* ---------- persistence ---------- */
 await IS.store.open();
-const all = await IS.store.all();
-for (const [k, v] of Object.entries(all)) { if (k.startsWith('c:')) camps[v.id] = v; else if (k.startsWith('p:')) userPacks[v.id] = v; }
+let all = {}, unread = false;
+try { all = await IS.store.all(); } catch (e) { unread = true; }
+const known = {}; // campaign id -> the saved versions this window has seen
+for (const [k, v] of Object.entries(all)) { if (!v) continue; if (k.startsWith('c:')) { camps[v.id] = v; known[v.id] = new Set([v.updated]); } else if (k.startsWith('p:')) userPacks[v.id] = v; }
 learn = all.learn || {}; meta = all.meta || {};
+// If this browser held campaigns before and they can't be reached now, say so rather than show an empty list.
+try { if (IS.store.mode === 'idb') { if (Object.keys(camps).length) localStorage.setItem('is-kept', '1'); } else if (localStorage.getItem('is-kept')) unread = true; } catch (e) {}
 // Appearance: dark unless the player picks light or lets the phone decide.
 const applyTheme = () => { const t = meta.theme || 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('is-theme', t); } catch (e) {} };
 applyTheme();
-let failed = false;
-const put = (k, v) => IS.store.set(k, v).then(() => { failed = false; }, () => { if (!failed) { failed = true; toast('Could not save. Make a backup now from the More tab.'); } });
-const save = () => { if (s) { s.updated = Date.now(); put('c:' + s.id, s); } };
+// Saves that failed stay in `unsaved`, with a bar on screen, and are tried again until they work.
+const unsaved = new Map(), turns = {}, broken = new Set(); let retryT = 0, stamp = 0;
+const nextStamp = () => { stamp = Math.max(Date.now(), stamp + 1); return stamp; };
+const windows = 'BroadcastChannel' in globalThis ? new BroadcastChannel('ironsworn') : null;
+const tell = (m = {}) => { if (windows) windows.postMessage(m); };
+const alertBar = () => {
+  const e = $('#alert'), h = unsaved.size ? `<p><b>Not saving.</b> Your latest changes are only in this open window.</p><div>${s ? '<button type="button" data-b="backup">Back up</button>' : ''}<button type="button" data-b="retry">Try again</button></div>` : unread ? '<p><b>Your saved campaigns can’t be read right now.</b> They haven’t been deleted. Close the app fully and open it again.</p>' : '';
+  const m = $('#main'), end = m && m.scrollHeight - m.scrollTop - m.clientHeight < 4;
+  if (e.dataset.h !== h) { e.dataset.h = h; e.innerHTML = h; }
+  document.documentElement.classList.toggle('alerting', !!h); document.documentElement.style.setProperty('--alert', e.offsetHeight + 'px');
+  if (end && ui.tab === 'play') m.scrollTop = m.scrollHeight;
+};
+const retry = () => { clearTimeout(retryT); retryT = 0; for (const [k, v] of [...unsaved]) put(k, v); };
+const put = (k, v, force) => {
+  const n = turns[k] = (turns[k] || 0) + 1, seen = k.startsWith('c:') && !force ? new Set(known[v.id]) : null;
+  return IS.store.set(k, v, seen).then(ok => {
+    if (ok) tell();
+    if (turns[k] !== n) return;
+    unsaved.delete(k); alertBar();
+    if (!ok) return sync().then(() => toast('This campaign was changed in another window. Showing the latest, so check your last step.'));
+  }, () => { if (turns[k] !== n) return; unsaved.set(k, v); alertBar(); if (!retryT) retryT = setTimeout(retry, 4000); });
+};
+const erase = k => { turns[k] = (turns[k] || 0) + 1; unsaved.delete(k); return IS.store.del(k).then(() => tell({ gone: k }), () => toast('Could not delete it. Try again.')); };
+const see = c => { (known[c.id] = known[c.id] || new Set()).add(c.updated); };
+const save = () => { clearTimeout(t1); t1 = 0; if (s) { s.updated = nextStamp(); see(s); put('c:' + s.id, s); } };
+// Picks up what another window saved, so two open windows never overwrite each other.
+const sync = async () => {
+  const at = { ...turns }; let now; try { now = await IS.store.all(); } catch (e) { return; }
+  let changed = false;
+  for (const [k, v] of Object.entries(now)) {
+    if (!v) continue;
+    if (k.startsWith('p:')) { if (JSON.stringify(userPacks[v.id]) !== JSON.stringify(v) && turns[k] === at[k] && !unsaved.has(k)) { userPacks[v.id] = v; changed = true; } }
+    if (!k.startsWith('c:') || known[v.id] && known[v.id].has(v.updated)) continue;
+    known[v.id] = new Set([v.updated]); turns[k] = (turns[k] || 0) + 1; unsaved.delete(k); broken.delete(v.id); camps[v.id] = v; changed = true;
+    if (s && s.id === v.id) { const typing = t1; clearTimeout(t1); t1 = 0; s = v; if (typing) { s.draft = ui.draft; lazy(); } else ui.draft = s.draft || ''; ui.sheet = ui.back = ui.sel = ui.mvMark = null; ui.bottom = true; }
+  }
+  if (now.learn && turns.learn === at.learn && !unsaved.has('learn')) learn = now.learn;
+  if (now.meta && turns.meta === at.meta && !unsaved.has('meta') && !ui.create) { if (JSON.stringify(now.meta.draft) !== JSON.stringify(meta.draft)) changed = true; meta = now.meta; }
+  if (changed) { if (!ui.create) buildReg(); alertBar(); render(); }
+};
+if (windows) windows.onmessage = e => { const k = e.data && e.data.gone; if (k && k.startsWith('c:')) { const id = k.slice(2); delete camps[id]; delete known[id]; unsaved.delete(k); if (s && s.id === id) { clearTimeout(t1); t1 = 0; s = null; ui.sheet = null; if (!ui.create) buildReg(); alertBar(); toast('This campaign was deleted in another window.'); } render(); } else if (k) { delete userPacks[k.slice(2)]; render(); } else sync(); };
 const buildReg = () => { reg = IS.registry([core, ...(s ? s.packs : []).map(id => userPacks[id]).filter(Boolean)]); };
-const open = id => { s = camps[id] || null; meta.current = id; put('meta', meta); buildReg(); ui.tab = 'play'; ui.sheet = ui.sel = ui.mvMark = null; Object.assign(V, { k: 1 }); ui.draft = s ? s.draft || '' : ''; ui.limit = 60; ui.bottom = true; };
+const open = id => { s = camps[id] || null; meta.current = id; put('meta', meta); broken.delete(id); buildReg(); ui.tab = 'play'; ui.sheet = ui.sel = ui.mvMark = null; Object.assign(V, { k: 1 }); ui.draft = s ? s.draft || '' : ''; ui.limit = 60; ui.bottom = true; };
 const act = (label, fn) => { IS.snapshot(s, label); fn(); save(); };
 
 /* ---------- small pieces ---------- */
@@ -109,7 +151,8 @@ const refList = () => {
 const refView = () => `<label class="f"><span>Search the rules</span><input id="i-rq" type="search" data-m="rq" value="${esc(ui.rq || '')}" placeholder="momentum, strike, wounded"></label><div id="rlist">${refList()}</div>`;
 const rulesTab = () => `<main id="main">${title('sapphire', 'ui:list', 'Rules')}${refView()}</main>`;
 const movesTab = () => `<main id="main">${title('emerald', 'ui:list', 'Moves')}<p class="dim">Anything you’ve typed in the journal box comes along with the move.</p>${movesList()}</main>`.replace(/data-a="move"/g, 'data-a="smove"');
-const start = () => { const cs = Object.values(camps).sort((a, b) => b.updated - a.updated); return `<main id="main" class="start">${$('#scene').innerHTML}<h1>Swear upon iron</h1><p>A solo journal for Ironsworn. You write the story; it handles moves, dice, oracles and progress.</p>${draftCard()}${cs.map(c => btn('open', `<b>${esc(c.name)}</b><small>${esc(c.char.name)}, last played ${new Date(c.updated).toLocaleDateString()}</small>`, c.id, 'card plain')).join('')}<div class="stack">${btn('create', 'New campaign', '', 'go')}${btn('restore', 'Import a campaign', '', 'quiet')}</div>${themeSeg()}${IS.store.mode === 'memory' ? '<p class="warn">This browser is blocking storage, so nothing will be kept.</p>' : ''}</main>`; };
+const brokenCard = c => `<div class="card"><b>${esc(c.name || 'Unnamed campaign')}</b><p class="warn">This campaign couldn’t be opened because some of its data is damaged. Nothing has been deleted.</p><div class="chips">${btn('rescue', 'Save its data', c.id, 'chip strong')}${btn('open', 'Try again', c.id, 'chip')}${btn('delcamp', 'Delete', c.id, 'chip')}</div></div>`;
+const start = () => { const cs = Object.values(camps).sort((a, b) => b.updated - a.updated); return `<main id="main" class="start">${$('#scene').innerHTML}<h1>Swear upon iron</h1><p>A solo journal for Ironsworn. You write the story; it handles moves, dice, oracles and progress.</p>${draftCard()}${cs.map(c => broken.has(c.id) ? brokenCard(c) : btn('open', `<b>${esc(c.name)}</b><small>${esc((c.char || {}).name)}, last played ${new Date(c.updated).toLocaleDateString()}</small>`, c.id, 'card plain')).join('')}<div class="stack">${btn('create', 'New campaign', '', 'go')}${btn('restore', 'Import a campaign', '', 'quiet')}</div>${themeSeg()}${IS.store.mode === 'memory' ? '<p class="warn">This browser is blocking storage, so nothing will be kept.</p>' : ''}</main>`; };
 
 /* ---------- creation ---------- */
 const newDraft = () => ({ ...IS.blankDraft(), bonds: ['', '', ''], step: 0 });
@@ -249,7 +292,7 @@ const SH = {
   truths() { return sh('Your truths', truthList(s.truths, 'truth')); },
   world() { const g = {}; for (const f of reg.foes.values()) (g[f.group] = g[f.group] || []).push(f); return sh('Foes and regions', `<h3>Regions</h3>${[...reg.regions.values()].map(r => `<details id="d-r-${r.id}"><summary>${esc(r.name)}</summary><p>${esc(r.text)}</p><p class="dim">Quest starter: ${esc(r.quest)}</p></details>`).join('')}${Object.entries(g).map(([n, fs]) => `<h3>${esc(n)}</h3>${fs.map(f => `<details id="d-f-${f.id}"><summary>${ic('ruby', '', f.icon, 'foe:' + f.id, 'ui:foe')}${esc(f.name)}<small>${cap(f.rank)}</small></summary>${foeCard(f)}</details>`).join('')}`).join('')}`); },
   import() { return sh('Import a campaign', `<p>Bring in a backup from this app and it opens exactly as you left it.</p><p>Anything else (an export, a play journal, your own notes) goes in the journal. Character details it recognises are filled in, and you check them before it opens.</p>${btn('readfile', '<b>Choose a file</b><small>Backup, Markdown, text, ODT or Word (.docx)</small>', '', 'mv')}${area('im.text', 'Or paste it here', ui.sheet.text || '', 7, 'placeholder="Name: Tova&#10;Edge 1, Heart 2, Iron 1, Shadow 2, Wits 3&#10;Vow: Avenge the village (extreme)&#10;&#10;Session 1&#10;We left at dawn…"')}<details id="d-tidy"><summary>Notes very messy?</summary>${tidyHelp}</details>`, (navigator.clipboard && navigator.clipboard.readText ? btn('pasteclip', 'Paste from clipboard', '', 'quiet') : '') + btn('readpaste', 'Import text', '', 'go')); },
-  camps() { return sh('Campaigns', draftCard() + Object.values(camps).sort((a, b) => b.updated - a.updated).map(c => `<div class="card row">${btn('open', `<b>${esc(c.name)}</b><small>${esc(c.char.name)}${c === s ? ', open now' : ''}</small>`, c.id, 'plain')}${btn('delcamp', 'Delete', c.id, 'quiet')}</div>`).join(''), btn('restore', 'Import', '', 'quiet') + btn('create', 'New campaign', '', 'go')); },
+  camps() { return sh('Campaigns', draftCard() + Object.values(camps).sort((a, b) => b.updated - a.updated).map(c => `<div class="card row">${btn('open', `<b>${esc(c.name)}</b><small>${esc((c.char || {}).name)}${c === s ? ', open now' : ''}</small>`, c.id, 'plain')}${btn('delcamp', 'Delete', c.id, 'quiet')}</div>`).join(''), btn('restore', 'Import', '', 'quiet') + btn('create', 'New campaign', '', 'go')); },
   mark() { const k = ui.sheet.m; return sh(k.id ? 'Landmark' : 'New landmark', `${field('mk.name', 'Name', k.name, 'placeholder="Cinderhome"')}<h3>Kind</h3><div class="chips kinds">${IS.MARKS.map(([v, l]) => btn('mkind', markIc({ kind: v }, 'sm') + l, v, 'chip' + (k.kind === v ? ' on' : ''), `aria-pressed="${k.kind === v}"`)).join('')}</div>${area('mk.note', 'Notes', k.note, 4)}<p class="dim">${esc(regName(k))}</p>`, (k.id ? btn('mdrop', 'Delete', k.id, 'quiet') : '') + btn('msave', 'Save', '', 'go')); },
   marks() { const l = IS.mapOf(s).marks; return sh('Landmarks', l.length ? `<div class="list">${[...l].sort((a, b) => a.name.localeCompare(b.name)).map(k => btn('mshow', markIc(k) + `${esc(k.name)}<small>${esc(kindOf(k))}, ${esc(regName(k))}</small>`, k.id)).join('')}</div>` : '<p class="dim">None yet. Tap a place on the map, then Add landmark.</p>', IS.mapOf(s).trail.length ? btn('mtrail', 'Clear trail', '', 'quiet') : ''); },
   region() { const r = reg.regions.get(ui.sheet.id); return sh(r.name, `<p>${esc(r.text)}</p><p class="dim">Quest starter: ${esc(r.quest)}</p>`); },
@@ -296,7 +339,7 @@ const desk = () => { const k = ui.side = TABS[ui.side] ? ui.side : 'char'; retur
 /* ---------- render ---------- */
 let inHist = false, lastSheet = null, lastTab = null, lastSide = null;
 const splitCss = () => { const w = meta.split || {}, el = $('#app'), slim = w.nav < 120; for (const [p, v] of [['--sw', w[ui.side === 'map' ? 'map' : 'side']], ['--nw', w.nav], ['--ch', w.draft]]) if (v) el.style.setProperty(p, v + 'px'); else el.style.removeProperty(p); el.classList.toggle('slim', slim); document.querySelectorAll('.wide nav button').forEach(b => { b.title = slim ? b.textContent : ''; }); };
-const render = () => {
+const draw = () => {
   if (wide() && s && !ui.create && ui.tab !== 'play') { ui.side = ui.tab; ui.tab = 'play'; }
   const root = $('#app'), a = document.activeElement, key = a && a !== document.body ? a.id ? '#' + CSS.escape(a.id) : a.dataset && a.dataset.a ? `[data-a="${CSS.escape(a.dataset.a)}"][data-v="${CSS.escape(a.dataset.v || '')}"]` : null : null, sel = a && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null;
   const mp = $('#main'), sp = $('#sbody'), my = mp ? mp.scrollTop : 0, sy = sp ? sp.scrollTop : 0, openD = new Set([...document.querySelectorAll('details')].filter(d => d.open).map(d => d.id)), had = new Set([...document.querySelectorAll('details')].map(d => d.id));
@@ -312,6 +355,16 @@ const render = () => {
   if (sk === lastSheet && key && lastTab === tab + step) { const e = (ui.sheet && $('.sheet').querySelector(key)) || root.querySelector(key); if (e) { e.focus({ preventScroll: true }); if (sel && e.setSelectionRange) try { e.setSelectionRange(...sel); } catch (_) {} } }
   splitCss(); drawMap(); ui.refTop = false; lastSheet = sk; lastTab = tab + step;
   if ((ui.sheet || ui.create) && !inHist) { inHist = true; history.pushState({ sheet: 1 }, ''); }
+};
+// A screen that can't be drawn must never leave the app blank: step back until something shows.
+const setAside = () => { const c = s; s = null; if (c) broken.add(c.id); delete meta.current; put('meta', meta); buildReg(); };
+const render = () => {
+  try { return draw(); } catch (e) { console.error(e); }
+  const back = [
+    ['That couldn’t be opened.', () => { ui.sheet = ui.back = null; }],
+    ['That screen couldn’t be shown.', () => { if (ui.create) { ui.create = null; buildReg(); } ui.tab = 'play'; ui.side = 'rules'; ui.sel = ui.mvMark = null; }],
+    ['That campaign couldn’t be opened.', setAside]];
+  for (const [t, f] of back) try { f(); draw(); return toast(t); } catch (e) { console.error(e); }
 };
 const sheet = (k, x = {}) => { ui.sheet = { k, ...x }; };
 
@@ -357,15 +410,20 @@ const saveFile = async (name, data, type) => {
   try { if (touch && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast(`Saved ${name}`); return true;
 };
+const saveCampaign = (c, x = '') => saveFile(`${slug(String(c.name || ''))}${x}-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify({ format: 'ironsworn-campaign', campaign: c, packs: (Array.isArray(c.packs) ? c.packs : []).map(p => userPacks[p]).filter(Boolean) }), 'application/json');
 const pickFile = cb => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { cb(JSON.parse(await f.text())); } catch (e) { toast('That file could not be read: ' + e.message); } render(); }; i.click(); };
 const confirmDo = (title, text, yes, fn) => { ui.sheet = { k: 'confirm', title, text, yes, fn }; };
 const isPt = q => q && Number.isFinite(q.x) && Number.isFinite(q.y);
 const mapOk = m => !m || (!m.at || isPt(m.at)) && Array.isArray(m.trail) && m.trail.every(isPt) && Array.isArray(m.marks) && m.marks.every(k => isPt(k) && /^[\w-]+$/.test(k.id) && [k.name, k.kind, k.note].every(t => typeof t === 'string'));
 const checkCampaign = c => c && mapOk(c.map) && c.v === 1 && typeof c.id === 'string' && typeof c.name === 'string' && c.char && c.char.stats && Array.isArray(c.char.assets) && Array.isArray(c.log) && Array.isArray(c.tracks) && Array.isArray(c.pending) && Array.isArray(c.next) && c.bonds && Array.isArray(c.bonds.list) && Array.isArray(c.packs) && Array.isArray(c.notes) && Array.isArray(c.undo) && c.truths;
+// Draws the campaign without showing or keeping it, to find out whether it works.
+const opens = c => { const was = [s, reg]; try { s = c; buildReg(); header(); play(); return true; } catch (e) { return false; } finally { [s, reg] = was; } };
 const loadBackup = d => {
   if (d.format !== 'ironsworn-campaign' || !checkCampaign(d.campaign)) { if (d.format === 1) throw Error('that’s a rule pack. Add it under More, Rule packs'); throw Error('it isn’t a campaign backup from this app'); }
-  for (const p of d.packs || []) if (!IS.checkPack(p).length && !userPacks[p.id]) { userPacks[p.id] = p; put('p:' + p.id, p); }
-  const c = d.campaign, load = () => { camps[c.id] = c; put('c:' + c.id, c); ui.create = null; open(c.id); toast('Opened ' + c.name); };
+  const c0 = d.campaign, fresh = (d.packs || []).filter(p => !IS.checkPack(p).length && !userPacks[p.id]); for (const p of fresh) userPacks[p.id] = p;
+  if (!opens(c0)) { for (const p of fresh) delete userPacks[p.id]; throw Error('the campaign in it is damaged. Nothing was changed'); }
+  for (const p of fresh) put('p:' + p.id, p);
+  const c = d.campaign, load = () => { c.updated = nextStamp(); camps[c.id] = c; known[c.id] = new Set([c.updated]); put('c:' + c.id, c, true); ui.create = null; open(c.id); toast('Opened ' + c.name); };
   if (camps[c.id]) confirmDo('Replace this campaign?', `“${camps[c.id].name}” is already on this device (last played ${new Date(camps[c.id].updated).toLocaleString()}). The backup is from ${new Date(c.updated).toLocaleString()}.`, 'Replace', load); else { ui.sheet = null; load(); }
 };
 const startDraft = n => { const go = () => { buildRegFor([]); ui.sheet = null; ui.create = n; saveDraft(); }; if (meta.draft) confirmDo('Replace your unfinished setup?', `You were setting up “${meta.draft.char || meta.draft.name || 'a new campaign'}”. Starting again discards it.`, 'Replace', go); else go(); };
@@ -420,13 +478,13 @@ const A = {
   // more
   sheet(v) { if (v === 'ask' && ui.sheet) { ui.back = ui.sheet; ui.last = null; } if (v === 'export') ui.exp = ui.exp || { mechanics: false, sheet: true, world: false }; sheet(v); }, session() { act('session', () => { const n = s.log.filter(e => e.kind === 'session').length + 1; s.log.push({ id: IS.uid(), ts: Date.now(), kind: 'session', text: 'Session ' + n }); }); ui.tab = 'play'; ui.bottom = true; },
   exp(v) { ui.exp[v] = !ui.exp[v]; }, async doexport(v) { const d = IS.document(reg, s, ui.exp), n = slug(s.name); if (v === 'md') await saveFile(n + '.md', IS.toMarkdown(d), 'text/markdown'); if (v === 'odt') await saveFile(n + '.odt', IS.toOdt(d), 'application/vnd.oasis.opendocument.text'); if (v === 'pdf') await saveFile(n + '.pdf', IS.toPdf(d), 'application/pdf'); },
-  async backup() { const { undo, ...c } = s; await saveFile(`${slug(s.name)}-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify({ format: 'ironsworn-campaign', campaign: { ...c, undo: [] }, packs: s.packs.map(p => userPacks[p]).filter(Boolean) }), 'application/json'); },
+  async backup() { await saveCampaign({ ...s, undo: [] }); }, async rescue(v) { await saveCampaign(camps[v], '-damaged'); },
   restore() { sheet('import'); },
   dorename() { s.name = (ui.rname || s.name).trim() || s.name; ui.rname = null; save(); ui.sheet = null; }, note(v) { sheet('note', v === 'new' ? { i: -1, n: { title: '', text: '' } } : { i: +v, n: { ...s.notes[v] } }); }, savenote() { const { i, n } = ui.sheet; act('note', () => { if (i < 0) s.notes.push(n); else s.notes[i] = n; }); sheet('notes'); }, delnote() { const { i } = ui.sheet; act('delete note', () => { s.notes.splice(i, 1); }); sheet('notes'); },
   truth(v) { const [t, i] = v.split('|'); act('truth', () => { s.truths[t] = { i: +i, text: reg.truths.get(t).options[i].text }; }); },
-  open(v) { ui.create = null; open(v); }, delcamp(v) { confirmDo('Delete campaign?', `“${camps[v].name}” will be erased from this device. Back it up first if you might want it. This can’t be undone.`, 'Delete', () => { delete camps[v]; IS.store.del('c:' + v); if (s && s.id === v) { s = null; delete meta.current; put('meta', meta); buildReg(); } }); },
+  open(v) { ui.create = null; open(v); }, delcamp(v) { confirmDo('Delete campaign?', `“${camps[v].name}” will be erased from this device. Back it up first if you might want it. This can’t be undone.`, 'Delete', () => { delete camps[v]; delete known[v]; broken.delete(v); erase('c:' + v); if (s && s.id === v) { s = null; delete meta.current; put('meta', meta); buildReg(); } }); },
   packon(v) { if (s.packs.includes(v)) { if (usesPack(v)) return toast('This campaign has moves, assets or tracks from that pack, so it has to stay on.'); s.packs = s.packs.filter(x => x !== v); } else { const miss = (userPacks[v].requires || []).filter(x => x !== 'ironsworn' && !s.packs.includes(x)); if (miss.length) return toast('Turn on first: ' + miss.join(', ')); s.packs.push(v); } buildReg(); save(); },
-  delpack(v) { const u = Object.values(camps).filter(c => c.packs.includes(v)); if (u.length) return toast('Still used by: ' + u.map(c => c.name).join(', ')); delete userPacks[v]; IS.store.del('p:' + v); }, addpack() { pickFile(p => { const e = IS.checkPack(p); if (!e.length && p.id === 'ironsworn') e.push('The core rules can’t be replaced here.'); if (e.length) return toast(e[0]); const had = userPacks[p.id]; userPacks[p.id] = p; put('p:' + p.id, p); if (!s.packs.includes(p.id)) s.packs.push(p.id); buildReg(); save(); toast(`${had ? 'Updated' : 'Added'} ${p.name}`); }); },
+  delpack(v) { const u = Object.values(camps).filter(c => (c.packs || []).includes(v)); if (u.length) return toast('Still used by: ' + u.map(c => c.name).join(', ')); delete userPacks[v]; erase('p:' + v); }, addpack() { pickFile(p => { const e = IS.checkPack(p); if (!e.length && p.id === 'ironsworn') e.push('The core rules can’t be replaced here.'); if (e.length) return toast(e[0]); const had = userPacks[p.id]; userPacks[p.id] = p; put('p:' + p.id, p); if (!s.packs.includes(p.id)) s.packs.push(p.id); buildReg(); save(); toast(`${had ? 'Updated' : 'Added'} ${p.name}`); }); },
   yes() { const f = ui.sheet.fn; ui.sheet = null; ui.back = null; f(); },
   // creation
   create() { startDraft(newDraft()); }, cancelcreate() { saveDraft(); ui.create = null; ui.sheet = null; buildReg(); toast('Saved. You can pick it up again from your campaign list.'); }, randname() { ui.create.char = IS.rollOracle(reg, {}, IS.d(2) === 1 ? 'ironlander-names-1' : 'ironlander-names-2')[0].text; }, nrstats() { ui.create.stats = IS.randomStats(reg); saveDraft(); }, nrassets() { const n = ui.create; if (n.assets.length >= 3) n.assets = n.assets.filter(a => !a.rnd); n.assets.push(...IS.randomAssets(reg, 3 - n.assets.length, n.assets.map(a => a.id))); saveDraft(); }, nstat(v) { const [k, n] = v.split('|'); ui.create.stats[k] = +n; saveDraft(); }, npick(v) { const n = ui.create; if (!n.imported && n.assets.length >= 3) return toast('You start with three assets. Remove one first.'); n.assets.push({ id: v, k: 0, ...(n.imported ? { on: reg.assets.get(v).abilities.map(b => !!b.on) } : {}) }); saveDraft(); toast(`${reg.assets.get(v).name} added${n.imported ? '' : ` (${n.assets.length} of 3)`}`); if (!n.imported && n.assets.length === 3) ui.sheet = null; }, nrm(v) { ui.create.assets.splice(+v, 1); saveDraft(); }, nab(v) { const [i, k] = v.split('|'); ui.create.assets[i].k = +k; ui.create.assets[i].rnd = false; saveDraft(); }, nrank(v) { ui.create.rank = v; saveDraft(); }, ntruth(v) { const [t, i] = v.split('|'), T = ui.create.truths; if (T[t] && T[t].i === +i && !ui.create.imported) delete T[t]; else T[t] = { i: +i, text: reg.truths.get(t).options[i].text }; saveDraft(); },
@@ -464,7 +522,7 @@ app.addEventListener('submit', e => { e.preventDefault(); if (s.roll) { ui.rr = 
 app.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sheet) { A.close(); render(); } if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button][data-a]')) { e.preventDefault(); e.target.click(); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id === 'draft') e.target.form.requestSubmit();
   if (e.key === 'Tab' && ui.sheet) { const f = [...document.querySelectorAll('.sheet button:not(:disabled),.sheet input,.sheet select,.sheet textarea,.sheet summary')].filter(x => x.offsetParent); if (!f.length) return; const i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } } });
 const relabel = () => { const b = $('[data-a=nnext]'); if (b) b.textContent = nextLabel(ui.create); document.querySelectorAll('.truthopt.on').forEach(e => { const n = ui.create, k = steps(n)[n.step], id = k.slice(2); if (k === 'spark' ? !e.textContent.endsWith(n.spark) || !n.spark : !(n.truths[id] && n.truths[id].i >= 0)) e.classList.remove('on'); }); };
-let t1; const lazy = () => { clearTimeout(t1); t1 = setTimeout(save, 400); };
+let t1 = 0; const lazy = () => { clearTimeout(t1); t1 = setTimeout(() => { t1 = 0; save(); }, 400); };
 // Map gestures: drag to pan, pinch or wheel to zoom, tap to select.
 // A mouse can drag any marker; a finger drags the selected one, so panning never moves a marker by accident.
 const dropMarker = (k, x, y) => {
@@ -505,8 +563,9 @@ app.addEventListener('click', e => {
   const b = e.target.closest('#mapbox'); if (!b || dragged || e.target.closest('[data-a]')) return; const r = b.getBoundingClientRect(), z = mapFit(), c = z.f * V.k, x = Math.round(V.x + (e.clientX - r.left - z.w / 2) / c), y = Math.round(V.y + (e.clientY - r.top - z.h / 2) / c);
   if (x < 0 || y < 0 || x > M.w || y > M.h) return; if (ui.mvMark) { const k = ui.mvMark; ui.mvMark = null; dropMarker(k, x, y); } else ui.sel = { x, y }; render();
 });
-addEventListener('resize', () => drawMap());
-addEventListener('visibilitychange', () => { if (document.hidden && s) { clearTimeout(t1); save(); } });
+addEventListener('resize', () => { alertBar(); drawMap(); });
+$('#alert').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (!b) return; if (b.dataset.b === 'backup') A.backup(); else retry(); });
+addEventListener('visibilitychange', () => { if (!document.hidden) { if (unsaved.size) retry(); sync(); } else if (t1) { clearTimeout(t1); t1 = 0; save(); } });
 app.addEventListener('input', e => {
   const x = e.target, v = x.value; if (x.id === 'draft') { ui.draft = v; s.draft = v; return lazy(); }
   if (x.dataset.af) { const [u, f] = x.dataset.af.split('|'); IS.asset(s, u).fields[f] = v; return lazy(); }
@@ -519,7 +578,7 @@ addEventListener('popstate', () => { inHist = false; if (ui.sheet) A.close(); el
 // Keep the composer and sheets above the on-screen keyboard where the browser doesn't resize the page (iOS).
 const vv = window.visualViewport; if (vv) { const fit = () => { if (vv.scale > 1.01) return; const r = document.documentElement.style; r.setProperty('--vh', vv.height + 'px'); r.setProperty('--kb', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px'); }; vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
 /* ---------- boot ---------- */
-buildReg(); if (meta.current && camps[meta.current]) open(meta.current); render();
+buildReg(); if (meta.current && camps[meta.current]) try { open(meta.current); } catch (e) { console.error(e); setAside(); } render(); alertBar();
 globalThis.__app = { get s() { return s; }, get reg() { return reg; }, ui };
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();

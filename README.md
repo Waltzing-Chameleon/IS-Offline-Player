@@ -21,6 +21,10 @@ Rebuild and test (Node 22.2 or newer). The build also updates the files at the t
     node tools/build.mjs
     node --test
 
+The browser checks play the built app at phone and desktop sizes, including offline, updates, failed saves and damaged campaigns. They need Playwright once: `npm install --no-save playwright && npx playwright install chromium`. Then:
+
+    npm run test:browser
+
 ## Credits and licence
 
 This is an unofficial fan project. It is based on [Ironsworn](https://www.ironswornrpg.com) by Shawn Tomkin, licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The rules text has been shortened and rearranged for the app, and stays under that licence: non-commercial use only, keep the credit, and share changes under the same terms.
